@@ -3,9 +3,16 @@
   "name": "campsync-api",
   "main": "worker/index.js",
   "compatibility_date": "2026-12-02",
+  "compatibility_flags": ["nodejs_compat"],
   "workers_dev": true,
   "vars": { "APP_ORIGIN": "https://campsync.netlify.app" },
   "observability": { "enabled": true },
+  "hyperdrive": [
+    {
+      "binding": "HYPERDRIVE",
+      "id": "cfd332cc46874f63b749fd9238476a00"
+    }
+  ],
   "d1_databases": [
     {
       "binding": "DB",

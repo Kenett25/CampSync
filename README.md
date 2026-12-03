@@ -1,6 +1,6 @@
 # CampSync · Tiempo Compartido
 
-Prototipo privado para asociaciones que facilitan la planificación familiar de tareas domésticas, cuidado y trabajo agrícola. No incluye datos de prueba precargados, proveedor de IA, acceso a WhatsApp Cloud API ni escritura a Google Calendar.
+Prototipo privado para asociaciones que facilitan la planificación familiar de tareas domésticas, cuidado y trabajo agrícola. Incluye datos demo ficticios, integración opcional de Gemini y agente de WhatsApp sujeto a configuración de credenciales. Google Calendar aún no está conectado.
 
 ## Lo que encontré antes de construir
 
@@ -9,13 +9,13 @@ La raíz no contenía una aplicación ni instrucciones `AGENTS.md`; sí había d
 ## Arquitectura
 
 - **Web:** React 19 + Vite; Motion para transiciones y reducción de movimiento; CSS local adaptable a móvil.
-- **API:** servidor HTTP nativo de Node.js; validación explícita, sesión aleatoria en cookie HttpOnly, límites básicos de inicio de sesión y autorización por rol.
-- **Datos:** SQLite integrado en Node 22.13+ con migración SQL versionada. Toda consulta de organización pasa por `association_id`; los usuarios asignados a sede se limitan a esa sede.
-- **Integraciones desacopladas:** webhook de WhatsApp valida firma y deduplica IDs, pero aún no procesa conversación ni envía mensajes. Google Calendar y búsqueda web responden como no configurados; no hay llamadas externas ni escrituras.
+- **API:** Cloudflare Worker para el sitio público y servidor HTTP nativo de Node.js para desarrollo local; validación explícita, sesión aleatoria en cookie HttpOnly, límites básicos de inicio de sesión y autorización por rol.
+- **Datos:** PostgreSQL de Supabase desde Cloudflare Workers mediante Hyperdrive y Postgres.js. D1 queda disponible como fallback. Toda consulta de organización pasa por `association_id`; los usuarios asignados a sede se limitan a esa sede.
+- **Integraciones:** chat opcional con Gemini por API y agente de WhatsApp Cloud API con consentimiento explícito. No reciben datos familiares ni guardan el texto de los chats. Google Calendar y búsqueda web siguen pendientes.
 - **Impresión:** guía vacía offline y guía de calendario confirmado generada desde la misma respuesta que revisó la familia.
 - **Diseño de interfaz:** Motion anima entradas breves con reducción de movimiento; los componentes visuales se construyeron con patrones adaptados del catálogo 21st.dev; las decisiones de diseño y accesibilidad se documentan en [design-system/campsync/MASTER.md](design-system/campsync/MASTER.md) siguiendo el enfoque de UI UX Pro Max. No se necesita llamar esos sitios al abrir la aplicación.
 
-SQLite simplifica la primera instalación y la operación local. Para despliegue multiinstancia se recomienda migrar a PostgreSQL con Row Level Security, almacenamiento de secretos gestionado y cola durable para webhooks/sincronización.
+SQLite simplifica la operación local. El despliegue de demostración usa PostgreSQL administrado en Supabase mediante Hyperdrive.
 
 ## Flujo mínimo implementado
 
@@ -25,13 +25,13 @@ SQLite simplifica la primera instalación y la operación local. Para despliegue
 4. Crear una propuesta de día, semana o mes con tareas, fases, horarios y personas adultas para responsabilidad, organización, recordatorios y supervisión.
 5. Si una tarea necesita cuidado, registrar responsable adulto, relevo adulto y contingencia. Un cuidado descubierto detiene la propuesta.
 6. Revisar la propuesta con una persona adulta de la familia. La interfaz pide la frase **CONFIRMO ESTE CALENDARIO**; aceptar o rechazar queda auditado.
-7. Solo confirmado habilita la guía imprimible. Aún no se comparte por WhatsApp ni se sincroniza con Google.
+7. Solo confirmado habilita la guía imprimible. WhatsApp requiere credenciales de Meta y Google Calendar aún no está conectado.
 
 El registro es estructurado, no un chat de IA. El facilitador debe preguntar y transcribir solo respuestas autorizadas. No se almacena conversación completa.
 
 ## Requisitos y ejecución
 
-Se requiere Node.js 22.13 o posterior y npm o pnpm. En este entorno `node` v24.22.3 y pnpm 11.25.0 estaban disponibles, pero no `npm`; las dependencias se instalaron con pnpm y la compilación de producción terminó correctamente. No se hizo una prueba funcional de API ni se conectó la web a un backend.
+Se requiere Node.js 22.13 o posterior y npm o pnpm. La compilación de producción y la conexión pública con Supabase se verificaron; el acceso demo respondió correctamente.
 
 ```powershell
 cd campsync-app
@@ -41,17 +41,25 @@ pnpm run user:create
 pnpm dev
 ```
 
-### Publicación gratuita con Netlify, Workers y D1
+### Supabase, Cloudflare Workers y Netlify
 
-Netlify sirve la interfaz. Cloudflare Workers ejecuta la API y D1 conserva los datos. El backend usa el binding D1 de Cloudflare, no el archivo SQLite local.
+Netlify sirve la interfaz y Cloudflare Workers ejecuta la API. El proyecto Supabase `CampSync Demo` tiene aplicada la migración, Hyperdrive está enlazado y el Worker ya responde con la base de datos conectada. Para reproducir la configuración en otro entorno:
 
-1. Instala Wrangler con `pnpm install` y autoriza tu cuenta con `pnpm exec wrangler login`.
-2. Crea una base D1 con `pnpm run cf:d1:create`. Copia el `database_id` que devuelve Wrangler en `wrangler.jsonc`, reemplazando el ID de ejemplo.
-3. Aplica `pnpm run cf:d1:migrate:remote`. Las migraciones crean el esquema y una asociación demo totalmente ficticia.
-4. Publica la API con `pnpm run cf:deploy`. Wrangler mostrará la dirección `workers.dev` del servicio.
-5. En las variables de entorno de Netlify, define `CAMPSYNC_API_ORIGIN` con el origen HTTPS de esa dirección, sin una ruta al final. Reconstruye el sitio para activar el proxy de `/api/*` y `/webhooks/*`.
+1. Crea un proyecto en Supabase y abre su **SQL Editor**. Ejecuta el contenido de `supabase/migrations/202612020001_campsync.sql` una sola vez. Incluye el esquema y datos de prueba totalmente ficticios.
+2. En Supabase, abre **Connect** y copia la cadena del **Shared Pooler** en modo **Transaction** (puerto 6543). En Cloudflare, crea una conexión Hyperdrive con esa cadena. Conserva el usuario y contraseña solo en los paneles oficiales; no los pegues en chat ni los guardes en Git.
+3. Agrega el binding que Cloudflare genere a `wrangler.jsonc`:
 
-Acceso de prueba: `demo@campsync.test` / `CampSyncDemo2026!`. Es una cuenta de demostración compartida con rol de administración y datos inventados; no ingreses información real.
+   ```jsonc
+   "hyperdrive": [{ "binding": "HYPERDRIVE", "id": "ID_GENERADO_POR_CLOUDFLARE" }]
+   ```
+
+   El Worker usa consultas preparadas con Postgres.js a través de Hyperdrive. Al detectar `HYPERDRIVE`, usa Supabase; de lo contrario, mantiene D1 como fallback.
+4. Configura los secretos del Worker en Cloudflare Dashboard → Workers → `campsync-api` → Settings → Variables and Secrets: `GEMINI_API_KEY`, `WHATSAPP_APP_SECRET`, `WHATSAPP_VERIFY_TOKEN`, `WHATSAPP_ACCESS_TOKEN` y `WHATSAPP_PHONE_NUMBER_ID`. Añade secretos únicamente para los servicios que vayas a activar. El modelo Gemini opcional es `GEMINI_MODEL` (por defecto `gemini-3.8-flash`).
+5. Configura `CAMPSYNC_API_ORIGIN=https://campsync-api.campsync.workers.dev` en Netlify para enrutar `/api/*` y `/webhooks/*` al Worker, y vuelve a publicar el sitio.
+
+Las credenciales de Gemini y WhatsApp no están configuradas todavía. La interfaz y el webhook quedan listos para activarlos después de guardar los secretos correspondientes en Cloudflare.
+
+Acceso de prueba luego de ejecutar la migración: `demo@campsync.test` / `CampSyncDemo2026!`. Es una cuenta compartida de administración con datos inventados; no ingreses información real.
 
 Para una demostración separada con perfiles y tareas **completamente ficticios**, usa otra base de datos:
 
@@ -67,14 +75,14 @@ El panel muestra un banner `Modo demostración` por la marca `is_demo=1`. No eje
 
 No se incluyeron contraseñas ni tokens reales. Las sesiones usan tokens aleatorios almacenados como hash y cookie HttpOnly/SameSite. Antes del despliegue formal se debe añadir rotación de sesiones, MFA y gestión de secretos administrada.
 
-## Variables y servicios faltantes
+## Gemini y WhatsApp
 
-El panel opera sin servicios externos. Para integraciones reales el operador debe registrar/configurar:
+El chat web requiere sesión iniciada y una casilla de consentimiento. Cada envío va a Gemini con un prompt general; el modelo no recibe contexto de familias, planes o perfiles. El historial permanece solo en el navegador mientras la pantalla está abierta. El Worker limita a 10 preguntas por minuto por usuario. Configura `GEMINI_API_KEY` como secreto de Cloudflare, nunca como variable de Vite ni valor dentro del repositorio.
 
-- Meta WhatsApp Cloud API: aplicación, número, `WHATSAPP_APP_SECRET`, token de verificación, token de acceso y Phone Number ID. El webhook actual solo verifica `GET`, firma `POST` y deduplica IDs; no mantiene conversación ni responde.
+- Meta WhatsApp Cloud API: registra una app de Meta, un WhatsApp Business Account y un número. Configura los secretos `WHATSAPP_APP_SECRET`, `WHATSAPP_VERIFY_TOKEN`, `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`; suscribe el webhook `https://campsync-api.campsync.workers.dev/webhooks/whatsapp` al evento de mensajes y usa el mismo token de verificación configurado en Cloudflare. El bot pide `ACEPTAR` antes de enviar mensajes a Gemini y responde a `PARAR`/`BAJA`/`STOP`/`CANCELAR` para retirar el consentimiento. Solo responde a texto y botones. No guarda el texto del chat ni el teléfono; guarda hashes para deduplicación, consentimiento y límites de uso.
+- No se puede conversar con personas hasta configurar esas credenciales en el panel de Cloudflare. El webhook no permite que el modelo consulte bases de datos o modifique CampSync.
 - Google Cloud: OAuth consent screen, credenciales OAuth de asociación y URI de retorno HTTPS. La sincronización oficial aún no está implementada. Debe cifrar refresh tokens, escribir solo planes confirmados, guardar resultado/error e idempotencia por evento y manejar desconexión sin borrar planes locales.
-- Proveedor de búsqueda elegido por la asociación: clave en entorno secreto. El adaptador aún no consulta web ni guarda fuentes. No mandar teléfonos, códigos familiares u otro dato personal a una búsqueda.
-- Proveedor de IA (decisión humana pendiente): no conectado. Cualquier proveedor deberá recibir solo datos mínimos autorizados y producir propuestas que la familia pueda editar, rechazar o pausar.
+- Proveedor de búsqueda elegido por la asociación: todavía no consulta web ni guarda fuentes. No mandar teléfonos, códigos familiares u otro dato personal a una búsqueda.
 
 ## Datos y privacidad
 
@@ -104,17 +112,17 @@ El formulario y la API de captura (`POST /api/measurements`) piden consentimient
 
 ## Endpoints disponibles
 
-- `GET /api/health`, `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/me`
+- `GET /api/health`, `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/me`, `POST /api/assistant/chat` (requiere consentimiento para enviar a Gemini)
 - `GET /api/dashboard?period=30|90|all`, `GET/POST /api/families`, `GET/POST /api/families/:id/members`, `POST /api/families/:id/privacy`
 - `GET/POST /api/plans`, `GET /api/plans/:id`, `POST /api/plans/:id/confirm`, `POST /api/plans/:id/reject`, `GET /api/plans/:id/print`
 - `POST /api/measurements` (captura técnica sin formulario)
-- `GET/POST /webhooks/whatsapp` (verificación/firma e idempotencia; no conversa)
+- `GET/POST /webhooks/whatsapp` (verificación, firma, idempotencia, consentimiento y respuesta de Gemini)
 - `POST /api/google/connect`, `POST /api/google/plans/:id/sync` (integración pendiente; bloquea calendarios no confirmados), `POST /api/search` (marcan configuración pendiente)
 
 ## Estado de alcance
 
-**Implementado en el código:** dashboard sin cifras ficticias, login y roles, aislamiento por asociación/sede, registro codificado con consentimiento, preferencias confirmadas, borrador estructurado, roles completos por tarea, barrera de seguridad para turnos de cuidado, revisión y aprobación/rechazo explícito, guía imprimible tras aprobar, plantilla offline, esquema y auditoría básica, webhook verificado/deduplicado.
+**Implementado en el código:** dashboard sin cifras ficticias, login y roles, aislamiento por asociación/sede, registro codificado con consentimiento, preferencias confirmadas, borrador estructurado, roles completos por tarea, barrera de seguridad para turnos de cuidado, revisión y aprobación/rechazo explícito, guía imprimible tras aprobar, plantilla offline, esquema y auditoría básica, conexión Supabase por Hyperdrive, chat de Gemini con consentimiento, agente de WhatsApp con verificación, deduplicación y baja por comando.
 
-**Pendiente:** instalación/compilación por falta de npm en el entorno, UI de medición, búsqueda web con fuentes, agente conversacional de WhatsApp, envío de mensajes y audios, OAuth y sincronización Google, edición/versionado de propuestas, incidencias desde UI, catálogo local administrable, ejecución de solicitudes de corrección/eliminación, exportación agregada, políticas de retención y ciclo de backup/recuperación, MFA y provisión de usuarios adicionales, despliegue y pruebas con una asociación que consienta.
+**Pendiente:** crear el proyecto Supabase, ejecutar la migración, crear Hyperdrive y agregar su binding; cargar los secretos Gemini/Meta y configurar el webhook de Meta; UI de medición, búsqueda web con fuentes, audios, OAuth y sincronización Google, edición/versionado de propuestas, incidencias desde UI, catálogo local administrable, ejecución de solicitudes de corrección/eliminación, exportación agregada, políticas de retención y ciclo de backup/recuperación, MFA y provisión de usuarios adicionales.
 
 **Decisiones humanas:** territorio y lenguaje comunitario; política de consentimiento/retención/baja; quién valida recursos y con qué vigencia; proveedor de mensajería, búsqueda e IA; alcance de datos que se comparte con Google; proceso de verificación de resultados; si aceptar una confirmación capturada por facilitación o requerir un canal familiar independiente.
