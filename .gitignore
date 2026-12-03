@@ -4,4 +4,6 @@ data/*.sqlite*
 .env
 .env.*
 !.env.example
+.dev.vars
+.dev.vars.*
 coverage/

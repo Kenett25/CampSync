@@ -10,6 +10,11 @@
     "dev:web": "vite --host 0.0.0.0",
     "build": "vite build",
     "build:netlify": "pnpm run build && node scripts/write-netlify-redirects.mjs",
+    "cf:dev": "wrangler dev",
+    "cf:d1:create": "wrangler d1 create campsync",
+    "cf:d1:migrate:local": "wrangler d1 migrations apply campsync --local",
+    "cf:d1:migrate:remote": "wrangler d1 migrations apply campsync --remote",
+    "cf:deploy": "wrangler deploy",
     "start": "node --env-file-if-exists=.env server/index.mjs",
     "user:create": "node --env-file-if-exists=.env server/create-user.mjs",
     "demo:create": "node --env-file-if-exists=.env server/create-demo.mjs"
@@ -22,6 +27,7 @@
   "devDependencies": {
     "@vitejs/plugin-react": "^5.0.0",
     "concurrently": "^9.2.1",
-    "vite": "^7.1.0"
+    "vite": "^7.1.0",
+    "wrangler": "^4.51.0"
   }
 }

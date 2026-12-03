@@ -41,16 +41,17 @@ pnpm run user:create
 pnpm dev
 ```
 
-### Publicación en Netlify con API persistente
+### Publicación gratuita con Netlify, Workers y D1
 
-Netlify publica la interfaz estática; la API Node y SQLite se alojan por separado. El archivo `render.yaml` configura un servicio Node con disco persistente. El plan gratuito de Render no admite discos persistentes, por lo que el servicio definido usa un plan de pago. Revisa el importe que muestra Render antes de crearlo.
+Netlify sirve la interfaz. Cloudflare Workers ejecuta la API y D1 conserva los datos. El backend usa el binding D1 de Cloudflare, no el archivo SQLite local.
 
-1. En Render, crea un Blueprint desde este repositorio y revisa el servicio `campsync-api` antes de confirmar. El disco se monta en `/var/data` y la API escucha en el puerto 10000.
-2. En la Shell del servicio, ejecuta `pnpm run user:create` una sola vez para crear el primer administrador. Usa una contraseña nueva; no reutilices credenciales locales.
-3. En la configuración de entorno del sitio Netlify, define `CAMPSYNC_API_ORIGIN` como el origen HTTPS de la API Render, por ejemplo `https://campsync-api.onrender.com` (sin ruta final).
-4. Configura el deploy de Netlify con el comando `pnpm run build:netlify` y directorio de publicación `dist`. El `netlify.toml` incluido ya declara esos valores. Al reconstruir, el script genera proxy de `/api/*` y `/webhooks/*` hacia la API.
+1. Instala Wrangler con `pnpm install` y autoriza tu cuenta con `pnpm exec wrangler login`.
+2. Crea una base D1 con `pnpm run cf:d1:create`. Copia el `database_id` que devuelve Wrangler en `wrangler.jsonc`, reemplazando el ID de ejemplo.
+3. Aplica `pnpm run cf:d1:migrate:remote`. Las migraciones crean el esquema y una asociación demo totalmente ficticia.
+4. Publica la API con `pnpm run cf:deploy`. Wrangler mostrará la dirección `workers.dev` del servicio.
+5. En las variables de entorno de Netlify, define `CAMPSYNC_API_ORIGIN` con el origen HTTPS de esa dirección, sin una ruta al final. Reconstruye el sitio para activar el proxy de `/api/*` y `/webhooks/*`.
 
-La API Render debe conservar `APP_ORIGIN=https://campsync.netlify.app`, `DATABASE_PATH=/var/data/campsync.sqlite` y `NODE_ENV=production`, como define el Blueprint. No apuntes una base con datos reales a un servicio sin disco persistente.
+Acceso de prueba: `demo@campsync.test` / `CampSyncDemo2026!`. Es una cuenta de demostración compartida con rol de administración y datos inventados; no ingreses información real.
 
 Para una demostración separada con perfiles y tareas **completamente ficticios**, usa otra base de datos:
 

@@ -1,0 +1,17 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "campsync-api",
+  "main": "worker/index.js",
+  "compatibility_date": "2026-12-02",
+  "workers_dev": true,
+  "vars": { "APP_ORIGIN": "https://campsync.netlify.app" },
+  "observability": { "enabled": true },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "campsync",
+      "database_id": "4a18a0e7-e899-41f5-9a62-513ae7247b70",
+      "migrations_dir": "cloudflare/migrations"
+    }
+  ]
+}
