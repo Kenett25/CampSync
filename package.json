@@ -9,6 +9,7 @@
     "dev:server": "node --env-file-if-exists=.env --watch server/index.mjs",
     "dev:web": "vite --host 0.0.0.0",
     "build": "vite build",
+    "build:netlify": "pnpm run build && node scripts/write-netlify-redirects.mjs",
     "start": "node --env-file-if-exists=.env server/index.mjs",
     "user:create": "node --env-file-if-exists=.env server/create-user.mjs",
     "demo:create": "node --env-file-if-exists=.env server/create-demo.mjs"

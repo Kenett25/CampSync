@@ -16,6 +16,7 @@ Código fuente del prototipo, reunido en un único documento Markdown. Cada secc
     "dev:server": "node --env-file-if-exists=.env --watch server/index.mjs",
     "dev:web": "vite --host 0.0.0.0",
     "build": "vite build",
+    "build:netlify": "pnpm run build && node scripts/write-netlify-redirects.mjs",
     "start": "node --env-file-if-exists=.env server/index.mjs",
     "user:create": "node --env-file-if-exists=.env server/create-user.mjs",
     "demo:create": "node --env-file-if-exists=.env server/create-demo.mjs"
@@ -67,6 +68,47 @@ export default defineConfig({
 
 ```
 
+## `netlify.toml`
+
+```toml
+[build]
+  command = "pnpm run build:netlify"
+  publish = "dist"
+
+
+```
+
+## `render.yaml`
+
+```yaml
+services:
+  - type: web
+    name: campsync-api
+    runtime: node
+    plan: 0.5c-512mb
+    region: oregon
+    buildCommand: corepack enable && pnpm install --frozen-lockfile
+    startCommand: pnpm start
+    healthCheckPath: /api/health
+    disk:
+      name: campsync-data
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: NODE_VERSION
+        value: 22.13.0
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: 10000
+      - key: DATABASE_PATH
+        value: /var/data/campsync.sqlite
+      - key: APP_ORIGIN
+        value: https://campsync.netlify.app
+
+
+```
+
 ## `src/main.jsx`
 
 ```jsx
@@ -78,6 +120,8 @@ import './styles.css';
 const API='/api';
 async function request(path, options={}) {
   const response=await fetch(API+path,{...options,credentials:'same-origin',headers:{'content-type':'application/json',...(options.headers||{})}});
+  const contentType=response.headers.get('content-type')||'';
+  if(!contentType.toLowerCase().includes('application/json'))throw new Error('La API de CampSync no está conectada. Configura el servidor de datos y vuelve a intentarlo.');
   const data=await response.json().catch(()=>({}));
   if(!response.ok) throw new Error(data.error||'No se pudo completar la solicitud');
   return data;
@@ -243,6 +287,37 @@ createRoot(document.getElementById('root')).render(<React.StrictMode><App/></Rea
 .measurement-actions{display:flex;align-items:center;gap:8px}.measurement-actions select{min-height:41px;border:1px solid #dfe8df;background:white;border-radius:10px;color:#5c796b;padding:0 11px;font-size:10px}.measurement-checks{display:grid;gap:9px;padding:13px;border:1px solid #e7eee7;border-radius:10px;background:#fafcf9}.measurement-checks>.eyebrow{margin-bottom:2px}.method-stats{grid-template-columns:repeat(4,minmax(0,1fr))}.metric-numbers input{font-variant-numeric:tabular-nums}
 @media(max-width:760px){.measurement-actions{width:100%;display:grid;grid-template-columns:.9fr 1.1fr}.measurement-actions .button{white-space:nowrap;font-size:9px;padding:0 9px}.method-stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:400px){.measurement-actions{grid-template-columns:1fr}.measurement-actions select{height:40px}.measurement-actions .button{width:100%}}
+
+```
+
+## `scripts/write-netlify-redirects.mjs`
+
+```javascript
+import { mkdir, writeFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
+
+const dist = resolve('dist');
+await mkdir(dist, { recursive: true });
+
+const configuredOrigin = process.env.CAMPSYNC_API_ORIGIN?.trim();
+const redirects = [];
+
+if (configuredOrigin) {
+  const api = new URL(configuredOrigin);
+  if (api.protocol !== 'https:' || api.username || api.password || api.search || api.hash) {
+    throw new Error('CAMPSYNC_API_ORIGIN debe ser un origen HTTPS sin credenciales, ruta ni parámetros.');
+  }
+  const origin = api.origin.replace(/\/$/, '');
+  redirects.push(
+    `/api/* ${origin}/api/:splat 200!`,
+    `/webhooks/* ${origin}/webhooks/:splat 200!`,
+  );
+} else {
+  console.warn('CAMPSYNC_API_ORIGIN no está configurado; el sitio se publicará sin conexión a la API.');
+}
+
+redirects.push('/* /index.html 200');
+await writeFile(resolve(dist, '_redirects'), `${redirects.join('\n')}\n`, 'utf8');
 
 ```
 

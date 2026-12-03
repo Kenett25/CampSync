@@ -41,6 +41,17 @@ pnpm run user:create
 pnpm dev
 ```
 
+### Publicación en Netlify con API persistente
+
+Netlify publica la interfaz estática; la API Node y SQLite se alojan por separado. El archivo `render.yaml` configura un servicio Node con disco persistente. El plan gratuito de Render no admite discos persistentes, por lo que el servicio definido usa un plan de pago. Revisa el importe que muestra Render antes de crearlo.
+
+1. En Render, crea un Blueprint desde este repositorio y revisa el servicio `campsync-api` antes de confirmar. El disco se monta en `/var/data` y la API escucha en el puerto 10000.
+2. En la Shell del servicio, ejecuta `pnpm run user:create` una sola vez para crear el primer administrador. Usa una contraseña nueva; no reutilices credenciales locales.
+3. En la configuración de entorno del sitio Netlify, define `CAMPSYNC_API_ORIGIN` como el origen HTTPS de la API Render, por ejemplo `https://campsync-api.onrender.com` (sin ruta final).
+4. Configura el deploy de Netlify con el comando `pnpm run build:netlify` y directorio de publicación `dist`. El `netlify.toml` incluido ya declara esos valores. Al reconstruir, el script genera proxy de `/api/*` y `/webhooks/*` hacia la API.
+
+La API Render debe conservar `APP_ORIGIN=https://campsync.netlify.app`, `DATABASE_PATH=/var/data/campsync.sqlite` y `NODE_ENV=production`, como define el Blueprint. No apuntes una base con datos reales a un servicio sin disco persistente.
+
 Para una demostración separada con perfiles y tareas **completamente ficticios**, usa otra base de datos:
 
 ```powershell

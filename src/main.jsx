@@ -6,6 +6,8 @@ import './styles.css';
 const API='/api';
 async function request(path, options={}) {
   const response=await fetch(API+path,{...options,credentials:'same-origin',headers:{'content-type':'application/json',...(options.headers||{})}});
+  const contentType=response.headers.get('content-type')||'';
+  if(!contentType.toLowerCase().includes('application/json'))throw new Error('La API de CampSync no está conectada. Configura el servidor de datos y vuelve a intentarlo.');
   const data=await response.json().catch(()=>({}));
   if(!response.ok) throw new Error(data.error||'No se pudo completar la solicitud');
   return data;

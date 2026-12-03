@@ -1,0 +1,25 @@
+services:
+  - type: web
+    name: campsync-api
+    runtime: node
+    plan: 0.5c-512mb
+    region: oregon
+    buildCommand: corepack enable && pnpm install --frozen-lockfile
+    startCommand: pnpm start
+    healthCheckPath: /api/health
+    disk:
+      name: campsync-data
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: NODE_VERSION
+        value: 22.13.0
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: 10000
+      - key: DATABASE_PATH
+        value: /var/data/campsync.sqlite
+      - key: APP_ORIGIN
+        value: https://campsync.netlify.app
+
