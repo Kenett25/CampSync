@@ -491,7 +491,24 @@ async function validWebhookSignature(rawBody, signature, appSecret) {
   return diff === 0;
 }
 
-async function sendWhatsAppText(env, to, text) {
+async function sendWhatsAppText(env, to, text, provider = 'meta') {
+  if (provider === 'wati') {
+    const token = env.WATI_API_TOKEN || env.WHATSAPP_ACCESS_TOKEN;
+    const host = String(env.WATI_API_HOST || 'https://live-mt-server.wati.io').replace(/\/$/, '');
+    if (!token || !/^https:\/\/[a-z0-9.-]+$/i.test(host)) throw fail('La API de Wati no está configurada.', 503);
+    const channel = String(env.WATI_CHANNEL_ID || 'default');
+    const response = await fetch(`${host}/api/ext/v3/conversations/messages/text`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ target: `${channel}:${to}`, text: text.slice(0, 1500) }),
+      signal: AbortSignal.timeout(12_000),
+    });
+    if (!response.ok) {
+      console.error('Wati send failed with status:', response.status);
+      throw fail('Wati no pudo enviar la respuesta.', 503);
+    }
+    return;
+  }
   if (!env.WHATSAPP_ACCESS_TOKEN || !env.WHATSAPP_PHONE_NUMBER_ID) throw fail('WhatsApp Cloud API todavía no está configurada.', 503);
   const version = String(env.WHATSAPP_GRAPH_API_VERSION || 'v27.0');
   if (!/^v\d+\.\d+$/.test(version)) throw fail('La versión de Graph API de WhatsApp no es válida.', 503);
@@ -507,7 +524,7 @@ async function sendWhatsAppText(env, to, text) {
   }
 }
 
-async function processWhatsAppMessage(env, message) {
+async function processWhatsAppMessage(env, message, provider = 'meta') {
   if (typeof message.id !== 'string' || typeof message.from !== 'string' || !/^\d{5,20}$/.test(message.from)) return false;
   const text = String(message.text?.body || message.button?.text || message.interactive?.button_reply?.title || message.interactive?.list_reply?.title || '').trim();
   if (!text) return false;
@@ -519,7 +536,7 @@ async function processWhatsAppMessage(env, message) {
   if (!claimed) return false;
 
   try {
-    const contactHash = await hmacDigest(env.WHATSAPP_APP_SECRET, message.from);
+    const contactHash = await hmacDigest(provider === 'wati' ? env.WATI_WEBHOOK_TOKEN : env.WHATSAPP_APP_SECRET, message.from);
     if (!(await checkAssistantLimit(env.DB, `wa:${contactHash}`, 6))) {
       await run(env.DB, "UPDATE whatsapp_event_claims SET status='sent',updated_at=CURRENT_TIMESTAMP WHERE event_hash=?", eventHash);
       return false;
@@ -543,7 +560,7 @@ async function processWhatsAppMessage(env, message) {
       if (text.length > 900) throw fail('El mensaje de WhatsApp es demasiado largo.', 400);
       reply = await geminiReply(env, [{ role: 'user', parts: [{ text }] }]);
     }
-    await sendWhatsAppText(env, message.from, reply);
+    await sendWhatsAppText(env, message.from, reply, provider);
     await run(env.DB, "UPDATE whatsapp_event_claims SET status='sent',updated_at=CURRENT_TIMESTAMP WHERE event_hash=?", eventHash);
     return true;
   } catch (error) {
@@ -578,13 +595,50 @@ async function webhook(request, env, url) {
   return json({ received: true, handled });
 }
 
+function extractWatiIncomingMessage(payload) {
+  const eventType = String(payload?.eventType || payload?.event_type || payload?.type || '').toLowerCase();
+  if (eventType && eventType !== 'message' && !/message.*received|received.*message|incoming/.test(eventType)) return null;
+  const data = payload?.data && typeof payload.data === 'object' ? payload.data : payload;
+  const message = data?.message && typeof data.message === 'object' ? data.message : data;
+  if (message?.owner === true || data?.owner === true) return null;
+  const rawFrom = message?.waId || message?.wa_id || message?.from || message?.whatsappNumber || message?.phoneNumber || data?.waId || data?.wa_id || data?.from;
+  const rawId = message?.messageId || message?.message_id || message?.whatsappMessageId || message?.id || data?.messageId || data?.whatsappMessageId || data?.id;
+  const rawText = message?.text?.body || message?.text?.text || message?.text || message?.textContent || message?.messageText || message?.body || message?.buttonReply?.text || message?.interactiveButtonReply?.title || message?.listReply?.title || data?.text || data?.messageText;
+  const from = String(rawFrom || '').replace(/\D/g, '');
+  const id = String(rawId || '');
+  const text = String(rawText || '').trim();
+  if (!/^\d{5,20}$/.test(from) || !id || !text) return null;
+  return { id, from, text: { body: text } };
+}
+
+async function watiWebhook(request, env, url) {
+  const secret = env.WATI_WEBHOOK_TOKEN;
+  const received = url.searchParams.get('token') || '';
+  if (!secret || received.length !== secret.length) return json({ error: 'No autorizado' }, 401);
+  let difference = 0;
+  for (let i = 0; i < secret.length; i += 1) difference |= secret.charCodeAt(i) ^ received.charCodeAt(i);
+  if (difference !== 0) return json({ error: 'No autorizado' }, 401);
+  if (request.method === 'GET') return new Response('OK', { headers: { 'content-type': 'text/plain; charset=utf-8' } });
+  if (request.method !== 'POST') return json({ error: 'Método no permitido' }, 405);
+  const rawBody = await request.text();
+  if (rawBody.length > 64_000) return json({ error: 'Webhook demasiado grande' }, 413);
+  let payload;
+  try { payload = rawBody ? JSON.parse(rawBody) : {}; }
+  catch { return json({ error: 'JSON inválido' }, 400); }
+  const message = extractWatiIncomingMessage(payload);
+  if (!message) return json({ received: true, handled: 0 });
+  if (!env.WATI_API_TOKEN && !env.WHATSAPP_ACCESS_TOKEN) return json({ error: 'La API de Wati no está configurada.' }, 503);
+  const handled = await processWhatsAppMessage(env, message, 'wati');
+  return json({ received: true, handled: handled ? 1 : 0 });
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     let client;
     try {
       let requestEnv = env;
-      if (url.pathname.startsWith('/api/') || url.pathname === '/webhooks/whatsapp') {
+      if (url.pathname.startsWith('/api/') || url.pathname === '/webhooks/whatsapp' || url.pathname === '/webhooks/wati') {
         const db = env.HYPERDRIVE
           ? (client = postgres(env.HYPERDRIVE.connectionString, { max: 1, prepare: true, fetch_types: false, connect_timeout: 10 }))
           : env.DB;
@@ -593,6 +647,7 @@ export default {
       }
       if (url.pathname.startsWith('/api/')) return await api(request, requestEnv, url);
       if (url.pathname === '/webhooks/whatsapp') return await webhook(request, requestEnv, url);
+      if (url.pathname === '/webhooks/wati') return await watiWebhook(request, requestEnv, url);
       if (url.pathname === '/') return json({ service: 'CampSync API', health: '/api/health' });
       return json({ error: 'Ruta no encontrada' }, 404);
     } catch (error) {

@@ -1,6 +1,6 @@
 # CampSync · Tiempo Compartido
 
-Prototipo privado para asociaciones que facilitan la planificación familiar de tareas domésticas, cuidado y trabajo agrícola. Incluye datos demo ficticios, integración opcional de Gemini y agente de WhatsApp sujeto a configuración de credenciales. Google Calendar aún no está conectado.
+Prototipo privado para asociaciones que facilitan la planificación familiar de tareas domésticas, cuidado y trabajo agrícola. Incluye datos demo ficticios, integración opcional de Gemini y agente de WhatsApp conectado mediante Wati. Google Calendar aún no está conectado.
 
 ## Lo que encontré antes de construir
 
@@ -11,7 +11,7 @@ La raíz no contenía una aplicación ni instrucciones `AGENTS.md`; sí había d
 - **Web:** React 19 + Vite; Motion para transiciones y reducción de movimiento; CSS local adaptable a móvil.
 - **API:** Cloudflare Worker para el sitio público y servidor HTTP nativo de Node.js para desarrollo local; validación explícita, sesión aleatoria en cookie HttpOnly, límites básicos de inicio de sesión y autorización por rol.
 - **Datos:** PostgreSQL de Supabase desde Cloudflare Workers mediante Hyperdrive y Postgres.js. D1 queda disponible como fallback. Toda consulta de organización pasa por `association_id`; los usuarios asignados a sede se limitan a esa sede.
-- **Integraciones:** chat opcional con Gemini por API y agente de WhatsApp Cloud API con consentimiento explícito. No reciben datos familiares ni guardan el texto de los chats. Google Calendar y búsqueda web siguen pendientes.
+- **Integraciones:** chat opcional con Gemini por API y agente de WhatsApp con consentimiento explícito, conectado mediante Wati. El bot solo reenvía el mensaje a Gemini después de recibir `ACEPTAR`. No recibe datos familiares ni guarda el texto del chat. Google Calendar y búsqueda web siguen pendientes.
 - **Impresión:** guía vacía offline y guía de calendario confirmado generada desde la misma respuesta que revisó la familia.
 - **Diseño de interfaz:** Motion anima entradas breves con reducción de movimiento; los componentes visuales se construyeron con patrones adaptados del catálogo 21st.dev; las decisiones de diseño y accesibilidad se documentan en [design-system/campsync/MASTER.md](design-system/campsync/MASTER.md) siguiendo el enfoque de UI UX Pro Max. No se necesita llamar esos sitios al abrir la aplicación.
 
@@ -25,7 +25,7 @@ SQLite simplifica la operación local. El despliegue de demostración usa Postgr
 4. Crear una propuesta de día, semana o mes con tareas, fases, horarios y personas adultas para responsabilidad, organización, recordatorios y supervisión.
 5. Si una tarea necesita cuidado, registrar responsable adulto, relevo adulto y contingencia. Un cuidado descubierto detiene la propuesta.
 6. Revisar la propuesta con una persona adulta de la familia. La interfaz pide la frase **CONFIRMO ESTE CALENDARIO**; aceptar o rechazar queda auditado.
-7. Solo confirmado habilita la guía imprimible. WhatsApp requiere credenciales de Meta y Google Calendar aún no está conectado.
+7. Solo confirmado habilita la guía imprimible. Google Calendar aún no está conectado.
 
 El registro es estructurado, no un chat de IA. El facilitador debe preguntar y transcribir solo respuestas autorizadas. No se almacena conversación completa.
 
@@ -54,10 +54,10 @@ Netlify sirve la interfaz y Cloudflare Workers ejecuta la API. El proyecto Supab
    ```
 
    El Worker usa consultas preparadas con Postgres.js a través de Hyperdrive. Al detectar `HYPERDRIVE`, usa Supabase; de lo contrario, mantiene D1 como fallback.
-4. Configura los secretos del Worker en Cloudflare Dashboard → Workers → `campsync-api` → Settings → Variables and Secrets: `GEMINI_API_KEY`, `WHATSAPP_APP_SECRET`, `WHATSAPP_VERIFY_TOKEN`, `WHATSAPP_ACCESS_TOKEN` y `WHATSAPP_PHONE_NUMBER_ID`. Añade secretos únicamente para los servicios que vayas a activar. El modelo Gemini opcional es `GEMINI_MODEL` (por defecto `gemini-3.8-flash`).
+4. Configura los secretos del Worker en Cloudflare Dashboard → Workers → `campsync-api` → Settings → Variables and Secrets. Para Gemini usa `GEMINI_API_KEY`. Para Wati usa `WATI_API_TOKEN`; el Worker también acepta el nombre existente `WHATSAPP_ACCESS_TOKEN`. Para la alternativa Meta usa `WHATSAPP_APP_SECRET`, `WHATSAPP_VERIFY_TOKEN`, `WHATSAPP_ACCESS_TOKEN` y `WHATSAPP_PHONE_NUMBER_ID`. El modelo Gemini opcional es `GEMINI_MODEL` (por defecto `gemini-3.8-flash`).
 5. Configura `CAMPSYNC_API_ORIGIN=https://campsync-api.campsync.workers.dev` en Netlify para enrutar `/api/*` y `/webhooks/*` al Worker, y vuelve a publicar el sitio.
 
-Las credenciales de Gemini y WhatsApp no están configuradas todavía. La interfaz y el webhook quedan listos para activarlos después de guardar los secretos correspondientes en Cloudflare.
+El canal Wati y el webhook de entrada están habilitados. Gemini está integrado, aunque el proveedor puede devolver errores temporales de disponibilidad; la alternativa Meta requiere su propia configuración.
 
 Acceso de prueba luego de ejecutar la migración: `demo@campsync.test` / `CampSyncDemo2026!`. Es una cuenta compartida de administración con datos inventados; no ingreses información real.
 
@@ -79,8 +79,9 @@ No se incluyeron contraseñas ni tokens reales. Las sesiones usan tokens aleator
 
 El chat web requiere sesión iniciada y una casilla de consentimiento. Cada envío va a Gemini con un prompt general; el modelo no recibe contexto de familias, planes o perfiles. El historial permanece solo en el navegador mientras la pantalla está abierta. El Worker limita a 10 preguntas por minuto por usuario. Configura `GEMINI_API_KEY` como secreto de Cloudflare, nunca como variable de Vite ni valor dentro del repositorio.
 
-- Meta WhatsApp Cloud API: registra una app de Meta, un WhatsApp Business Account y un número. Configura los secretos `WHATSAPP_APP_SECRET`, `WHATSAPP_VERIFY_TOKEN`, `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`; suscribe el webhook `https://campsync-api.campsync.workers.dev/webhooks/whatsapp` al evento de mensajes y usa el mismo token de verificación configurado en Cloudflare. El bot pide `ACEPTAR` antes de enviar mensajes a Gemini y responde a `PARAR`/`BAJA`/`STOP`/`CANCELAR` para retirar el consentimiento. Solo responde a texto y botones. No guarda el texto del chat ni el teléfono; guarda hashes para deduplicación, consentimiento y límites de uso.
-- No se puede conversar con personas hasta configurar esas credenciales en el panel de Cloudflare. El webhook no permite que el modelo consulte bases de datos o modifique CampSync.
+- Wati: canal WhatsApp y webhook de mensajes entrantes conectados al Worker en `https://campsync-api.campsync.workers.dev/webhooks/wati`. El secreto de API se guarda en Cloudflare como `WATI_API_TOKEN` (el Worker también reconoce el secreto ya existente `WHATSAPP_ACCESS_TOKEN`). El bot pide `ACEPTAR` antes de enviar mensajes a Gemini y responde a `PARAR`/`BAJA`/`STOP`/`CANCELAR` para retirar el consentimiento. No guarda el texto del chat ni el teléfono; guarda hashes para deduplicación, consentimiento y límites de uso.
+- Meta WhatsApp Cloud API sigue disponible como alternativa mediante `WHATSAPP_APP_SECRET`, `WHATSAPP_VERIFY_TOKEN`, `WHATSAPP_ACCESS_TOKEN` y `WHATSAPP_PHONE_NUMBER_ID`.
+- La conexión con Wati está habilitada. Gemini puede rechazar temporalmente solicitudes por disponibilidad del proveedor; el webhook no permite que el modelo consulte bases de datos ni modifique CampSync.
 - Google Cloud: OAuth consent screen, credenciales OAuth de asociación y URI de retorno HTTPS. La sincronización oficial aún no está implementada. Debe cifrar refresh tokens, escribir solo planes confirmados, guardar resultado/error e idempotencia por evento y manejar desconexión sin borrar planes locales.
 - Proveedor de búsqueda elegido por la asociación: todavía no consulta web ni guarda fuentes. No mandar teléfonos, códigos familiares u otro dato personal a una búsqueda.
 
@@ -116,13 +117,13 @@ El formulario y la API de captura (`POST /api/measurements`) piden consentimient
 - `GET /api/dashboard?period=30|90|all`, `GET/POST /api/families`, `GET/POST /api/families/:id/members`, `POST /api/families/:id/privacy`
 - `GET/POST /api/plans`, `GET /api/plans/:id`, `POST /api/plans/:id/confirm`, `POST /api/plans/:id/reject`, `GET /api/plans/:id/print`
 - `POST /api/measurements` (captura técnica sin formulario)
-- `GET/POST /webhooks/whatsapp` (verificación, firma, idempotencia, consentimiento y respuesta de Gemini)
+- `GET/POST /webhooks/whatsapp` y `GET/POST /webhooks/wati` (autenticación, idempotencia, consentimiento y respuesta de Gemini)
 - `POST /api/google/connect`, `POST /api/google/plans/:id/sync` (integración pendiente; bloquea calendarios no confirmados), `POST /api/search` (marcan configuración pendiente)
 
 ## Estado de alcance
 
-**Implementado en el código:** dashboard sin cifras ficticias, login y roles, aislamiento por asociación/sede, registro codificado con consentimiento, preferencias confirmadas, borrador estructurado, roles completos por tarea, barrera de seguridad para turnos de cuidado, revisión y aprobación/rechazo explícito, guía imprimible tras aprobar, plantilla offline, esquema y auditoría básica, conexión Supabase por Hyperdrive, chat de Gemini con consentimiento, agente de WhatsApp con verificación, deduplicación y baja por comando.
+**Implementado en el código:** dashboard sin cifras ficticias, login y roles, aislamiento por asociación/sede, registro codificado con consentimiento, preferencias confirmadas, borrador estructurado, roles completos por tarea, barrera de seguridad para turnos de cuidado, revisión y aprobación/rechazo explícito, guía imprimible tras aprobar, plantilla offline, esquema y auditoría básica, conexión Supabase por Hyperdrive, chat de Gemini con consentimiento y agente de WhatsApp vía Wati con webhook de entrada, deduplicación, consentimiento y baja por comando.
 
-**Pendiente:** crear el proyecto Supabase, ejecutar la migración, crear Hyperdrive y agregar su binding; cargar los secretos Gemini/Meta y configurar el webhook de Meta; UI de medición, búsqueda web con fuentes, audios, OAuth y sincronización Google, edición/versionado de propuestas, incidencias desde UI, catálogo local administrable, ejecución de solicitudes de corrección/eliminación, exportación agregada, políticas de retención y ciclo de backup/recuperación, MFA y provisión de usuarios adicionales.
+**Pendiente:** disponibilidad estable del proveedor Gemini; configuración opcional de Meta WhatsApp; UI de medición, búsqueda web con fuentes, audios, OAuth y sincronización Google, edición/versionado de propuestas, incidencias desde UI, catálogo local administrable, ejecución de solicitudes de corrección/eliminación, exportación agregada, políticas de retención y ciclo de backup/recuperación, MFA y provisión de usuarios adicionales.
 
 **Decisiones humanas:** territorio y lenguaje comunitario; política de consentimiento/retención/baja; quién valida recursos y con qué vigencia; proveedor de mensajería, búsqueda e IA; alcance de datos que se comparte con Google; proceso de verificación de resultados; si aceptar una confirmación capturada por facilitación o requerir un canal familiar independiente.
